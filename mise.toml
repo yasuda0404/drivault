@@ -1,0 +1,23 @@
+[tools]
+# Node は LTS(26 系)に固定する。npm は Node に同梱のものを使う
+node = "26"
+
+[tasks.install]
+description = "依存パッケージを入れる"
+run = "npm install"
+
+[tasks.dev]
+description = "開発サーバー(http://localhost:5173/)"
+run = "npm run dev"
+
+[tasks.build]
+description = "本番用ビルド(dist/)"
+run = "npm run build"
+
+[tasks.check]
+description = "型チェック"
+run = "npm run typecheck"
+
+[tasks.test]
+description = "テスト"
+run = "npm test"

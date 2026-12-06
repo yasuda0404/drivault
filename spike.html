@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Drivault 計測</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Drivault — Drive API 計測スパイク</h1>
+        <p class="hint">Google ドライブ上の Vault に対する一覧・本文取得・保存・差分確認の所要時間を測ります。書き込みは Vault 直下の <code>_bench/</code> の中だけです。</p>
+      </header>
+
+      <section class="panel">
+        <h2>1. 接続</h2>
+        <div class="row">
+          <button id="signin" type="button">Google でサインイン</button>
+          <button id="signout" type="button" class="secondary">サインアウト</button>
+          <span id="auth-status" class="status">未サインイン</span>
+        </div>
+        <div class="row">
+          <label for="folder">Vault のフォルダ ID</label>
+          <input id="folder" type="text" spellcheck="false" autocomplete="off" placeholder="drive.google.com/drive/folders/ の後ろの文字列" />
+          <button id="check-folder" type="button" class="secondary">確認</button>
+        </div>
+        <p id="folder-status" class="status"></p>
+      </section>
+
+      <section class="panel">
+        <h2>2. 計測</h2>
+        <div class="row">
+          <label for="concurrency">読み取りの並列数</label>
+          <select id="concurrency">
+            <option>1</option><option>2</option><option>4</option><option selected>8</option><option>16</option>
+          </select>
+          <label for="repeat">保存・差分の回数</label>
+          <select id="repeat">
+            <option>5</option><option selected>10</option><option>20</option>
+          </select>
+          <label for="auth-mode">トークンの渡し方</label>
+          <select id="auth-mode">
+            <option value="header" selected>ヘッダ(標準)</option>
+            <option value="query">URL パラメータ(比較用)</option>
+          </select>
+        </div>
+        <div class="row buttons">
+          <button id="run-list" type="button" data-needs-auth>一覧取得</button>
+          <button id="run-fetch" type="button" data-needs-auth>本文取得</button>
+          <button id="run-write" type="button" data-needs-auth>保存</button>
+          <button id="run-changes" type="button" data-needs-auth>差分確認</button>
+          <button id="run-standard" type="button" data-needs-auth class="primary">標準セットを実行</button>
+          <button id="run-compare" type="button" data-needs-auth>ヘッダ / URL 比較</button>
+        </div>
+        <p class="hint">標準セット: 一覧取得 → 本文取得(並列 1・4・8・16)→ 保存 → 差分確認(選んだ渡し方で)</p>
+        <p class="hint">ヘッダ / URL 比較: 一覧取得と本文取得(選んだ並列数)を、ヘッダ → URL → ヘッダ → URL の順に交互に 2 回ずつ。読み取りだけで、書き込みはしません。URL パラメータ方式は CORS のプリフライトが要らないので、その差を見ます(トークンが URL に載るため計測専用)。2026-12-06 の計測では、URL 方式の本文取得(alt=media)は Drive が CORS で拒否しました。</p>
+      </section>
+
+      <section class="panel">
+        <h2>3. ダミーノート</h2>
+        <div class="row">
+          <label for="dummy-count">件数</label>
+          <select id="dummy-count">
+            <option>100</option><option selected>500</option><option>1000</option><option>2000</option>
+          </select>
+          <label for="dummy-concurrency">書き込みの並列数</label>
+          <select id="dummy-concurrency">
+            <option>1</option><option>2</option><option selected>4</option><option>8</option>
+          </select>
+          <button id="run-generate" type="button" data-needs-auth>生成</button>
+          <button id="run-trash" type="button" data-needs-auth class="danger">_bench をゴミ箱へ</button>
+        </div>
+        <p class="hint"><code>_bench/group-01〜10/</code> に作ります。既にあるノートは作り直しません。件数を増やすと、その差分だけ追加します。</p>
+      </section>
+
+      <section class="panel">
+        <div class="row spread">
+          <h2>結果</h2>
+          <div class="row">
+            <button id="copy" type="button" class="secondary">Markdown でコピー</button>
+            <button id="clear" type="button" class="secondary">消去</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="results"><thead></thead><tbody></tbody></table>
+        </div>
+        <p id="progress" class="status"></p>
+      </section>
+
+      <section class="panel">
+        <h2>ログ</h2>
+        <pre id="log"></pre>
+      </section>
+    </main>
+    <script type="module" src="/src/spike/main.ts"></script>
+  </body>
+</html>
