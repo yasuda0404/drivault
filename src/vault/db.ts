@@ -51,6 +51,25 @@ export interface CachedBlob {
   usedAt: number;
 }
 
+/** Drive へのアップロード待ちのファイル(ノートには先にリンクを書き、裏で送る) */
+export interface PendingUpload {
+  /** ローカルで付けた ID(Drive の ID はアップロード後に決まる) */
+  id: string;
+  vaultId: string;
+  /** 置き場所のフォルダ(Vault のルートからのパス。'' はルート)。無ければアップロード時に作る */
+  folderPath: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  createdAt: number;
+}
+
+/** アップロード待ちのファイルの中身(一覧を読むたびに中身まで読まないよう、別の表にする) */
+export interface PendingUploadData {
+  id: string;
+  data: ArrayBuffer;
+}
+
 export interface VaultSetting {
   folderId: string;
   name: string;
@@ -66,6 +85,8 @@ export const db = new Dexie('drivault') as Dexie & {
   contents: EntityTable<Content, 'id'>;
   settings: EntityTable<Setting, 'key'>;
   blobs: EntityTable<CachedBlob, 'id'>;
+  uploads: EntityTable<PendingUpload, 'id'>;
+  uploadData: EntityTable<PendingUploadData, 'id'>;
 };
 
 db.version(1).stores({
@@ -88,6 +109,12 @@ db.version(2)
 
 // v3: 画像などの中身のキャッシュ
 db.version(3).stores({ blobs: 'id, usedAt' });
+
+// v4: 画像などのアップロード待ち
+db.version(4).stores({ uploads: 'id, vaultId, createdAt', uploadData: 'id' });
+
+/** アップロード待ちのファイルを、表示の中では「upload:<ローカル ID>」として扱う */
+export const UPLOAD_PREFIX = 'upload:';
 
 export async function getSetting<T>(key: string): Promise<T | null> {
   return ((await db.settings.get(key))?.value as T | undefined) ?? null;

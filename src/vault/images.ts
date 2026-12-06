@@ -7,7 +7,7 @@
  * - キャッシュの合計が上限を超えたら、最後に使ったのが古いものから消す
  */
 import type { DriveClient } from '../drive';
-import { db, type CachedBlob } from './db';
+import { db, UPLOAD_PREFIX, type CachedBlob } from './db';
 
 export type ImageClient = Pick<DriveClient, 'getBlob'>;
 
@@ -41,6 +41,12 @@ export function loadImage(client: ImageClient | null, entry: ImageEntry, limit =
 }
 
 async function load(client: ImageClient | null, entry: ImageEntry, limit: number): Promise<Blob> {
+  // アップロード待ちの画像は、待ちの中身から表示する
+  if (entry.id.startsWith(UPLOAD_PREFIX)) {
+    const stored = await db.uploadData.get(entry.id.slice(UPLOAD_PREFIX.length));
+    if (!stored) throw new Error('アップロード待ちの画像が見つかりません');
+    return new Blob([stored.data], { type: entry.mimeType });
+  }
   const cached = await db.blobs.get(entry.id);
   const fresh = cached && (!entry.revision || cached.revision === entry.revision);
   if (cached && (fresh || !client)) {

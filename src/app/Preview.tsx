@@ -3,7 +3,7 @@ import { toJsxRuntime, type Components } from 'hast-util-to-jsx-runtime';
 import { createContext, useContext, useMemo, type ComponentProps } from 'react';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 import { renderMarkdown } from '../markdown/render';
-import { db, type Entry } from '../vault/db';
+import { db, UPLOAD_PREFIX, type Entry } from '../vault/db';
 import { LinkIndex } from '../vault/links';
 import { VaultImage, type ImageProps } from './VaultImage';
 
@@ -18,15 +18,29 @@ export function Preview(props: {
   const { text, path, vaultId, onNavigate, onSearch } = props;
   const rendered = useMemo(() => renderMarkdown(text), [text]);
   const all = useLiveQuery(() => db.entries.where('vaultId').equals(vaultId).toArray(), [vaultId]);
+  const uploads = useLiveQuery(() => db.uploads.where('vaultId').equals(vaultId).toArray(), [vaultId]);
   const { index, files, entries } = useMemo(() => {
-    const list = all ?? [];
+    // アップロード待ちの画像も、Vault にあるものとして表示する
+    const pending = (uploads ?? []).map(
+      (u): Entry => ({
+        id: `${UPLOAD_PREFIX}${u.id}`,
+        vaultId: u.vaultId,
+        parentId: '',
+        name: u.name,
+        path: u.folderPath ? `${u.folderPath}/${u.name}` : u.name,
+        kind: 'file',
+        mimeType: u.mimeType,
+        size: u.size,
+      }),
+    );
+    const list = [...(all ?? []), ...pending];
     return {
       // ノートへのリンク([[ノート]])と、添付ファイル(![[画像.png]])は別々に探す
       index: new LinkIndex(list.filter((e) => e.kind === 'note')),
       files: new LinkIndex(list.filter((e) => e.kind === 'file')),
       entries: new Map(list.map((e) => [e.id, e])),
     };
-  }, [all]);
+  }, [all, uploads]);
 
   const content = useMemo(() => toJsxRuntime(rendered.hast, { Fragment, jsx, jsxs, components }), [rendered]);
   const ctx = useMemo<PreviewContextValue>(

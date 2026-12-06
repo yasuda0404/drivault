@@ -10,6 +10,7 @@ import { NoteView } from './NoteView';
 import { QuickSwitcher } from './QuickSwitcher';
 import { SearchPanel } from './SearchPanel';
 import { saver } from './saver-store';
+import { uploader, useUploadStatus } from './upload-store';
 import { VaultSetup } from './VaultSetup';
 
 const SELECTED_KEY = 'drivault.selectedNote';
@@ -139,10 +140,30 @@ export function App() {
   // 未保存のノートの数(前回のセッションで保存しきれなかったものも含む)
   const unsaved = useLiveQuery(() => db.contents.where('dirty').equals(1).count(), [], 0);
 
-  // サインインしたら、保存しきれていない編集の保存を再開する
+  // サインインしたら、保存しきれていない編集の保存と、画像のアップロードを再開する
   useEffect(() => {
-    if (auth.status === 'signed-in') void saver.resumeAll();
+    if (auth.status === 'signed-in') {
+      void saver.resumeAll();
+      uploader.kick();
+    }
   }, [auth.status]);
+
+  // アップロード待ちの画像の数と、送っている状態
+  const pendingUploads = useLiveQuery(() => db.uploads.count(), [], 0);
+  const uploadStatus = useUploadStatus();
+
+  // エディタの外にファイルを落としても、ブラウザがファイルを開いて画面が切り替わらないようにする
+  useEffect(() => {
+    const guard = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+    };
+    window.addEventListener('dragover', guard);
+    window.addEventListener('drop', guard);
+    return () => {
+      window.removeEventListener('dragover', guard);
+      window.removeEventListener('drop', guard);
+    };
+  }, []);
 
   // サインイン中は、変更をすぐ・30 秒ごと・タブにフォーカスが戻ったときに取り込む
   const folderId = vault?.folderId;
@@ -251,6 +272,36 @@ export function App() {
             syncText(progress)
           )}
         </span>
+        {pendingUploads > 0 && (
+          <span
+            className={uploadStatus.error ? 'uploading error' : 'uploading'}
+            title={uploadStatus.error ?? 'ノートには先にリンクを書いています。ブラウザ内に保存済みなので、閉じても消えません'}
+          >
+            {uploadStatus.error
+              ? `画像 ${pendingUploads} 件を送れません`
+              : uploadStatus.waiting
+                ? `画像 ${pendingUploads} 件がアップロード待ち(サインインが必要)`
+                : `画像をアップロード中… 残り ${pendingUploads} 件`}
+            {uploadStatus.error && (
+              <>
+                <button type="button" className="link-button" onClick={() => uploader.kick()}>
+                  再試行
+                </button>
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => {
+                    if (confirm(`アップロードできない画像を取り消します(ノートのリンクは残ります)。\n\n${uploadStatus.error}`)) {
+                      void uploader.discardFirst();
+                    }
+                  }}
+                >
+                  取り消す
+                </button>
+              </>
+            )}
+          </span>
+        )}
         {unsaved > 0 && (
           <span className="unsaved" title="Drive にまだ保存していないノート。ブラウザ内には保存済みなので、閉じても消えません">
             未保存 {unsaved} 件

@@ -6,7 +6,9 @@ import type { SaveState } from '../vault/saver';
 import { fetchContent } from '../vault/sync';
 import { displayName } from '../vault/tree';
 import { driveClient, ensureFreshToken, errorText, useAuth } from './auth-store';
+import type { EditorApi, FileSource } from './Editor';
 import { saver, useSaveState } from './saver-store';
+import { prepareImages } from './upload-store';
 
 // エディタ(CodeMirror)とプレビュー(unified)は大きいので、必要になってから読み込む
 const Editor = lazy(() => import('./Editor').then((m) => ({ default: m.Editor })));
@@ -61,6 +63,10 @@ export function NoteView(props: {
   const content = useLiveQuery(async () => (await db.contents.get(id)) ?? null, [id]);
   const saveState = useSaveState(id);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  /** 画像を入れたときの知らせ(入れなかったファイルなど) */
+  const [insertNotice, setInsertNotice] = useState<string | null>(null);
+  const editorApi = useRef<EditorApi>(null);
+  const picker = useRef<HTMLInputElement>(null);
 
   const dirty = content?.dirty === 1;
   const stale = !!entry && !!content && entry.revision !== undefined && content.revision !== entry.revision;
@@ -86,6 +92,24 @@ export function NoteView(props: {
     },
     [id],
   );
+  // 画像をアップロード待ちに入れ、ノートに書くリンクを返す
+  const vaultId = entry?.vaultId;
+  const notePath = entry?.path;
+  const onInsertFiles = useCallback(
+    async (files: File[], source: FileSource): Promise<string> => {
+      if (!vaultId || notePath === undefined) return '';
+      try {
+        const r = await prepareImages(vaultId, notePath, files, source);
+        setInsertNotice(r.skipped.length ? r.skipped.join('\n') : null);
+        return r.text;
+      } catch (e) {
+        setInsertNotice(`画像を入れられませんでした — ${errorText(e)}`);
+        return '';
+      }
+    },
+    [vaultId, notePath],
+  );
+
   const onSaveNow = useCallback(() => {
     void ensureFreshToken().then(() => saver.saveNow(id));
   }, [id]);
@@ -123,6 +147,30 @@ export function NoteView(props: {
         <div className="note-title-row">
           <NoteTitle entry={entry} canRename={auth.status === 'signed-in'} startEditing={props.renameOnOpen} />
           <div className="note-actions">
+          {mode === 'edit' && content && (
+            <>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => picker.current?.click()}
+                title="画像を挿入(エディタにドロップ・貼り付けでも入れられます)"
+              >
+                画像
+              </button>
+              <input
+                ref={picker}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(e) => {
+                  const files = [...(e.target.files ?? [])];
+                  e.target.value = '';
+                  editorApi.current?.insertFiles(files);
+                }}
+              />
+            </>
+          )}
           <div className="mode-switch" role="group" aria-label="表示">
             <button type="button" aria-pressed={mode === 'edit'} onClick={() => setMode('edit')} title="編集(⌘E で切り替え)">
               編集
@@ -166,12 +214,28 @@ export function NoteView(props: {
         </div>
       )}
       {fetchError && <p className="error">{fetchError}</p>}
+      {insertNotice && (
+        <p className="error insert-notice">
+          {insertNotice}
+          <button type="button" className="dismiss" onClick={() => setInsertNotice(null)} aria-label="閉じる">
+            ×
+          </button>
+        </p>
+      )}
 
       {content ? (
         <Suspense fallback={<p className="empty">読み込み中…</p>}>
           {/* 閲覧中もエディタは隠して残す(取り消しの履歴を保つ)。ノートを切り替えたら作り直す */}
           <div hidden={mode !== 'edit'}>
-            <Editor key={id} text={content.text} fetchedAt={content.fetchedAt} onChange={onChange} onSaveNow={onSaveNow} />
+            <Editor
+              key={id}
+              text={content.text}
+              fetchedAt={content.fetchedAt}
+              onChange={onChange}
+              onSaveNow={onSaveNow}
+              onInsertFiles={onInsertFiles}
+              apiRef={editorApi}
+            />
           </div>
           {mode === 'preview' && (
             <Preview text={content.text} path={entry.path} vaultId={entry.vaultId} onNavigate={onNavigate} onSearch={props.onSearch} />

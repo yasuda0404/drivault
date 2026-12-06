@@ -17,6 +17,7 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
+import { isImagePath } from './image-path';
 
 export interface WikiLink {
   /** ノート名またはパス(.md なし)。空なら同じノートの中 */
@@ -50,12 +51,7 @@ export function parseWikiLink(match: string): WikiLink | null {
   };
 }
 
-/** 表示できる画像の拡張子(Obsidian と同じもの+avif・heic) */
-const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|avif|heic|heif)$/i;
-
-export function isImagePath(path: string): boolean {
-  return IMAGE_EXT.test(path.trim());
-}
+export { isImagePath };
 
 export interface ImageAlias {
   alt: string | null;

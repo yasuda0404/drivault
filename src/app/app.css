@@ -325,6 +325,22 @@ button.primary {
   color: #b7791f;
 }
 
+.uploading {
+  font-size: 13px;
+  color: var(--accent);
+  display: inline-flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.uploading.error {
+  color: var(--danger, #c53030);
+}
+
+.insert-notice {
+  white-space: pre-line;
+}
+
 .editor .cm-editor {
   min-height: 60vh;
 }

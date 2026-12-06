@@ -14,6 +14,9 @@ const FILE_FIELDS = 'id,name,mimeType,parents,modifiedTime,md5Checksum,size,vers
 
 const MAX_RETRIES = 5;
 
+/** これ以下は multipart で 1 回に送る。超えたら resumable(Drive の multipart の上限は 5MB) */
+export const SIMPLE_UPLOAD_LIMIT = 5 * 1024 * 1024;
+
 export interface DriveFile {
   id: string;
   name: string;
@@ -156,6 +159,51 @@ export class DriveClient {
       method: 'POST',
       headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
       body,
+    });
+  }
+
+  /**
+   * 画像などのファイルを作る。SIMPLE_UPLOAD_LIMIT 以下は multipart で 1 回、超えたら resumable で送る
+   * (resumable は途中で切れたら最初から送り直す)
+   */
+  async uploadFile(name: string, parentId: string, data: Blob, mimeType: string): Promise<DriveFile> {
+    const metadata = JSON.stringify({ name, mimeType, parents: [parentId] });
+    if (data.size <= SIMPLE_UPLOAD_LIMIT) {
+      const boundary = `drivault-${crypto.randomUUID()}`;
+      const body = new Blob([
+        `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n`,
+        `--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`,
+        data,
+        `\r\n--${boundary}--`,
+      ]);
+      return this.json<DriveFile>('upload', `${UPLOAD}/files?uploadType=multipart&fields=${FILE_FIELDS}`, {
+        method: 'POST',
+        headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+        body,
+      });
+    }
+    const session = await this.request(
+      'upload-start',
+      `${UPLOAD}/files?uploadType=resumable&fields=${FILE_FIELDS}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json; charset=UTF-8',
+          'X-Upload-Content-Type': mimeType,
+          'X-Upload-Content-Length': String(data.size),
+        },
+        body: metadata,
+      },
+      async (res) => {
+        await res.text();
+        const location = res.headers.get('Location');
+        if (!location) throw new Error('アップロード先の URL を受け取れませんでした');
+        return { value: location, bytes: 0 };
+      },
+    );
+    return this.request('upload', session, { method: 'PUT', headers: { 'Content-Type': mimeType }, body: data }, async (res) => {
+      const body = await res.text();
+      return { value: JSON.parse(body) as DriveFile, bytes: body.length };
     });
   }
 

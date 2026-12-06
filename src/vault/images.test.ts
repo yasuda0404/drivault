@@ -58,3 +58,12 @@ describe('loadImage', () => {
     expect((await db.blobs.toCollection().primaryKeys()).sort()).toEqual(['y', 'z']);
   });
 });
+
+describe('loadImage: pending uploads', () => {
+  it('serves images that are still waiting to be uploaded', async () => {
+    await db.uploadData.put({ id: 'u1', data: new TextEncoder().encode('pending bytes').buffer });
+    const blob = await loadImage(null, { id: 'upload:u1', mimeType: 'image/png' });
+    expect(await blob.text()).toBe('pending bytes');
+    expect(blob.type).toBe('image/png');
+  });
+});
