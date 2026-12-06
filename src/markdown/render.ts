@@ -6,6 +6,7 @@
  * - rehype-sanitize(GitHub と同じ許可リスト)で、javascript: などの危険な URL や属性を取り除く
  *
  * Obsidian の書き方のうち、[[wikilink]]・![[埋め込み]]・#タグ を扱う。フロントマターは本文から分けて返す。
+ * 画像の埋め込み(![[a.png|300]])は <img class="embed-image" data-target> にし、中身は画面側で Drive から取る。
  */
 import type { Element, Root as HastRoot } from 'hast';
 import type { PhrasingContent, Root as MdastRoot } from 'mdast';
@@ -49,6 +50,36 @@ export function parseWikiLink(match: string): WikiLink | null {
   };
 }
 
+/** 表示できる画像の拡張子(Obsidian と同じもの+avif・heic) */
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|avif|heic|heif)$/i;
+
+export function isImagePath(path: string): boolean {
+  return IMAGE_EXT.test(path.trim());
+}
+
+export interface ImageAlias {
+  alt: string | null;
+  width?: number;
+  height?: number;
+}
+
+/**
+ * 画像の別名部分を読む(Obsidian と同じ)。
+ * "300" → 幅 300、"300x200" → 幅と高さ、"説明|300" → 代替テキストと幅、それ以外は代替テキスト
+ */
+export function parseImageAlias(alias: string | null | undefined): ImageAlias {
+  const raw = alias?.trim() ?? '';
+  const m = /^(?:(.*)\|)?\s*(\d+)(?:\s*x\s*(\d+))?\s*$/.exec(raw);
+  if (!m) return { alt: raw || null };
+  return {
+    alt: m[1]?.trim() || null,
+    width: Number(m[2]),
+    ...(m[3] ? { height: Number(m[3]) } : {}),
+  };
+}
+
+const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
 export function wikiLinkLabel(link: WikiLink): string {
   if (link.alias) return link.alias;
   if (link.heading) return link.target ? `${link.target} > ${link.heading}` : link.heading;
@@ -65,6 +96,23 @@ function remarkObsidian() {
           (value: string): PhrasingContent | false => {
             const link = parseWikiLink(value);
             if (!link || (!link.target && !link.heading)) return false;
+            if (link.embed && !link.heading && isImagePath(link.target)) {
+              const { alt, width, height } = parseImageAlias(link.alias);
+              return {
+                type: 'emphasis',
+                children: [],
+                data: {
+                  hName: 'img',
+                  hProperties: {
+                    className: ['embed-image'],
+                    dataTarget: link.target,
+                    alt: alt ?? baseName(link.target),
+                    ...(width ? { width } : {}),
+                    ...(height ? { height } : {}),
+                  },
+                },
+              };
+            }
             return {
               type: 'emphasis',
               children: [{ type: 'text', value: wikiLinkLabel(link) }],
@@ -110,6 +158,7 @@ const schema: SanitizeSchema = {
     ...defaultSchema.attributes,
     a: withClasses(defaultSchema.attributes?.['a'], ['wikilink', 'embed'], ['dataTarget', 'dataHeading']),
     span: withClasses(defaultSchema.attributes?.['span'], ['tag'], ['dataTag']),
+    img: withClasses(defaultSchema.attributes?.['img'], ['embed-image'], ['dataTarget']),
   },
 };
 

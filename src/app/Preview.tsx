@@ -1,10 +1,11 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { toJsxRuntime, type Components } from 'hast-util-to-jsx-runtime';
-import { useMemo, type ComponentProps } from 'react';
+import { createContext, useContext, useMemo, type ComponentProps } from 'react';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 import { renderMarkdown } from '../markdown/render';
-import { db } from '../vault/db';
+import { db, type Entry } from '../vault/db';
 import { LinkIndex } from '../vault/links';
+import { VaultImage, type ImageProps } from './VaultImage';
 
 /** Markdown の閲覧表示。HTML は文字列として挿入せず、構文木から React の要素を作る */
 export function Preview(props: {
@@ -16,40 +17,22 @@ export function Preview(props: {
 }) {
   const { text, path, vaultId, onNavigate, onSearch } = props;
   const rendered = useMemo(() => renderMarkdown(text), [text]);
-  const notes = useLiveQuery(
-    () =>
-      db.entries
-        .where('vaultId')
-        .equals(vaultId)
-        .filter((e) => e.kind === 'note')
-        .toArray(),
-    [vaultId],
-  );
-  const index = useMemo(() => new LinkIndex(notes ?? []), [notes]);
-
-  const content = useMemo(() => {
-    const components: Partial<Components> = {
-      a: (p: ComponentProps<'a'>) => <Anchor {...p} index={index} fromPath={path} onNavigate={onNavigate} />,
-      // #タグ はクリックでそのタグを検索する
-      span: (p: ComponentProps<'span'> & { 'data-tag'?: string }) => {
-        const tag = p['data-tag'];
-        if (!tag || !String(p.className ?? '').split(' ').includes('tag')) return <span {...p} />;
-        return (
-          <span
-            className="tag"
-            role="button"
-            tabIndex={0}
-            title={`#${tag} を検索`}
-            onClick={() => onSearch(`#${tag}`)}
-            onKeyDown={(e) => e.key === 'Enter' && onSearch(`#${tag}`)}
-          >
-            {p.children}
-          </span>
-        );
-      },
+  const all = useLiveQuery(() => db.entries.where('vaultId').equals(vaultId).toArray(), [vaultId]);
+  const { index, files, entries } = useMemo(() => {
+    const list = all ?? [];
+    return {
+      // ノートへのリンク([[ノート]])と、添付ファイル(![[画像.png]])は別々に探す
+      index: new LinkIndex(list.filter((e) => e.kind === 'note')),
+      files: new LinkIndex(list.filter((e) => e.kind === 'file')),
+      entries: new Map(list.map((e) => [e.id, e])),
     };
-    return toJsxRuntime(rendered.hast, { Fragment, jsx, jsxs, components });
-  }, [rendered, index, path, onNavigate, onSearch]);
+  }, [all]);
+
+  const content = useMemo(() => toJsxRuntime(rendered.hast, { Fragment, jsx, jsxs, components }), [rendered]);
+  const ctx = useMemo<PreviewContextValue>(
+    () => ({ index, files, entries, path, onNavigate, onSearch }),
+    [index, files, entries, path, onNavigate, onSearch],
+  );
 
   return (
     <div className="preview">
@@ -59,20 +42,70 @@ export function Preview(props: {
           <pre>{rendered.frontmatter}</pre>
         </details>
       )}
-      {content}
+      <PreviewContext.Provider value={ctx}>{content}</PreviewContext.Provider>
     </div>
+  );
+}
+
+/**
+ * リンクの解決に使うものは context で渡す。
+ * components の関数を毎回作り直すと、React が別の部品とみなして作り直す(画像が読み込み直しでちらつく)ため、
+ * components は固定にしておく
+ */
+interface PreviewContextValue {
+  index: LinkIndex;
+  files: LinkIndex;
+  entries: ReadonlyMap<string, Entry>;
+  path: string;
+  onNavigate: (id: string) => void;
+  onSearch: (query: string) => void;
+}
+
+const PreviewContext = createContext<PreviewContextValue | null>(null);
+
+function usePreview(): PreviewContextValue {
+  const v = useContext(PreviewContext);
+  if (!v) throw new Error('PreviewContext がありません');
+  return v;
+}
+
+const components: Partial<Components> = {
+  a: (p: ComponentProps<'a'>) => <Anchor {...p} />,
+  img: (p: Omit<ImageProps, 'files' | 'entries' | 'fromPath'>) => <PreviewImage {...p} />,
+  span: (p: ComponentProps<'span'> & { 'data-tag'?: string }) => <TagSpan {...p} />,
+};
+
+function PreviewImage(p: Omit<ImageProps, 'files' | 'entries' | 'fromPath'>) {
+  const { files, entries, path } = usePreview();
+  return <VaultImage {...p} files={files} entries={entries} fromPath={path} />;
+}
+
+/** #タグ はクリックでそのタグを検索する */
+function TagSpan(p: ComponentProps<'span'> & { 'data-tag'?: string }) {
+  const { onSearch } = usePreview();
+  const tag = p['data-tag'];
+  if (!tag || !String(p.className ?? '').split(' ').includes('tag')) return <span {...p} />;
+  return (
+    <span
+      className="tag"
+      role="button"
+      tabIndex={0}
+      title={`#${tag} を検索`}
+      onClick={() => onSearch(`#${tag}`)}
+      onKeyDown={(e) => e.key === 'Enter' && onSearch(`#${tag}`)}
+    >
+      {p.children}
+    </span>
   );
 }
 
 type AnchorProps = ComponentProps<'a'> & {
   'data-target'?: string;
   'data-heading'?: string;
-  index: LinkIndex;
-  fromPath: string;
-  onNavigate: (id: string) => void;
 };
 
-function Anchor({ index, fromPath, onNavigate, children, ...p }: AnchorProps) {
+function Anchor({ children, ...p }: AnchorProps) {
+  const { index, path: fromPath, onNavigate } = usePreview();
   const className = p.className ?? '';
   const href = p.href ?? '';
 

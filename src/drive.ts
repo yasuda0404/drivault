@@ -120,6 +120,14 @@ export class DriveClient {
     return this.text('get', `${API}/files/${fileId}?alt=media`);
   }
 
+  /** 画像などのファイルの中身をそのまま取る */
+  getBlob(fileId: string): Promise<Blob> {
+    return this.request('blob', `${API}/files/${fileId}?alt=media`, {}, async (res) => {
+      const blob = await res.blob();
+      return { value: blob, bytes: blob.size };
+    });
+  }
+
   updateContent(fileId: string, body: string): Promise<DriveFile> {
     return this.json<DriveFile>('update', `${UPLOAD}/files/${fileId}?uploadType=media&fields=${FILE_FIELDS}`, {
       method: 'PATCH',
@@ -208,7 +216,20 @@ export class DriveClient {
     return JSON.parse(await this.text(kind, url, init)) as T;
   }
 
-  private async text(kind: string, url: string, init: RequestInit = {}): Promise<string> {
+  private text(kind: string, url: string, init: RequestInit = {}): Promise<string> {
+    return this.request(kind, url, init, async (res) => {
+      const body = await res.text();
+      return { value: body, bytes: body.length };
+    });
+  }
+
+  /** 再試行つきで fetch し、成功した応答を read で読む */
+  private async request<T>(
+    kind: string,
+    url: string,
+    init: RequestInit,
+    read: (res: Response) => Promise<{ value: T; bytes: number }>,
+  ): Promise<T> {
     const started = performance.now();
     let retries = 0;
     for (;;) {
@@ -219,12 +240,12 @@ export class DriveClient {
         const req = withAuth(url, { ...(init.headers as Record<string, string> | undefined) }, this.getToken(), this.authMode);
         const res = await fetch(req.url, { ...init, headers: req.headers });
         status = res.status;
-        const body = await res.text();
         if (res.ok) {
-          this.onRecord({ kind, ms: performance.now() - started, status, bytes: body.length, retries });
-          return body;
+          const { value, bytes } = await read(res);
+          this.onRecord({ kind, ms: performance.now() - started, status, bytes, retries });
+          return value;
         }
-        ({ reason, message } = parseError(body));
+        ({ reason, message } = parseError(await res.text()));
       } catch (e) {
         if (e instanceof Error && e.message.includes('アクセストークン')) throw e;
         message = e instanceof Error ? e.message : String(e);

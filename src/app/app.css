@@ -498,6 +498,45 @@ button.primary {
 
 .preview img {
   max-width: 100%;
+  height: auto;
+}
+
+/* Vault 内の画像(Drive から読み込む) */
+.preview .drive-image {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+.preview .drive-image img {
+  display: block;
+}
+
+.preview .drive-image.placeholder {
+  min-width: min(240px, 100%);
+  min-height: 80px;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  box-sizing: border-box;
+}
+
+.preview .image-note.unresolved {
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: line-through dotted;
+}
+
+.link-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
 }
 
 .preview hr {

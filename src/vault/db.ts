@@ -37,6 +37,20 @@ export interface Content {
   editedAt?: number;
 }
 
+/** 画像などの中身のキャッシュ(Drive から取ったもの) */
+export interface CachedBlob {
+  /** Drive のファイル ID */
+  id: string;
+  /** 取ったときの版(Entry.revision) */
+  revision: string;
+  mimeType: string;
+  /** Blob は保存できないブラウザがあったので ArrayBuffer で持つ */
+  data: ArrayBuffer;
+  size: number;
+  /** 最後に使った時刻。容量を超えたら古いものから消す */
+  usedAt: number;
+}
+
 export interface VaultSetting {
   folderId: string;
   name: string;
@@ -51,6 +65,7 @@ export const db = new Dexie('drivault') as Dexie & {
   entries: EntityTable<Entry, 'id'>;
   contents: EntityTable<Content, 'id'>;
   settings: EntityTable<Setting, 'key'>;
+  blobs: EntityTable<CachedBlob, 'id'>;
 };
 
 db.version(1).stores({
@@ -70,6 +85,9 @@ db.version(2)
         c.dirty ??= 0;
       }),
   );
+
+// v3: 画像などの中身のキャッシュ
+db.version(3).stores({ blobs: 'id, usedAt' });
 
 export async function getSetting<T>(key: string): Promise<T | null> {
   return ((await db.settings.get(key))?.value as T | undefined) ?? null;
