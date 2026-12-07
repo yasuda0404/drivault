@@ -8,7 +8,7 @@ import { displayName } from '../vault/tree';
 import { driveClient, ensureFreshToken, errorText, useAuth } from './auth-store';
 import type { EditorApi, FileSource } from './Editor';
 import { saver, useSaveState } from './saver-store';
-import { prepareImages } from './upload-store';
+import { linkForEntry, prepareImages } from './upload-store';
 
 // エディタ(CodeMirror)とプレビュー(unified)は大きいので、必要になってから読み込む
 const Editor = lazy(() => import('./Editor').then((m) => ({ default: m.Editor })));
@@ -105,6 +105,20 @@ export function NoteView(props: {
       } catch (e) {
         setInsertNotice(`画像を入れられませんでした — ${errorText(e)}`);
         return '';
+      }
+    },
+    [vaultId, notePath],
+  );
+
+  // ファイルツリーから落としたノート・ファイルへのリンク
+  const onInsertEntry = useCallback(
+    async (entryId: string) => {
+      if (!vaultId || notePath === undefined) return null;
+      try {
+        return await linkForEntry(vaultId, notePath, entryId);
+      } catch (e) {
+        setInsertNotice(`リンクを入れられませんでした — ${errorText(e)}`);
+        return null;
       }
     },
     [vaultId, notePath],
@@ -234,6 +248,9 @@ export function NoteView(props: {
               onChange={onChange}
               onSaveNow={onSaveNow}
               onInsertFiles={onInsertFiles}
+              onInsertEntry={onInsertEntry}
+              vaultId={entry.vaultId}
+              notePath={entry.path}
               apiRef={editorApi}
             />
           </div>

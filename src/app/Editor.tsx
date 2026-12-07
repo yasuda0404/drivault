@@ -13,10 +13,15 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { yamlFrontmatter } from '@codemirror/lang-yaml';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
-import { Annotation, EditorState, Transaction } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
+import { authStatus, driveClient, useAuth } from './auth-store';
+import { ENTRY_DRAG_TYPE } from './drag';
+import { editorImages, refreshImages, type ImageResolver } from './editor-images';
+import { getSettings, useSettings } from './settings';
+import { safeDecode, useVaultFiles } from './vault-files';
 
 /** 外からの差し替えであることの印(onChange に流さない) */
 const external = Annotation.define<boolean>();
@@ -75,6 +80,11 @@ export function Editor(props: {
   onSaveNow: () => void;
   /** ファイルを受け取り、本文に入れる文字列を返す(入れるものが無ければ '') */
   onInsertFiles?: (files: File[], source: FileSource) => Promise<string>;
+  /** 画像を表示するため、リンクを解決する Vault とノートのパス */
+  vaultId: string;
+  notePath: string;
+  /** ファイルツリーから落としたノート・ファイルへのリンク(画像は block: true で 1 行にする) */
+  onInsertEntry?: (id: string) => Promise<{ text: string; block: boolean } | null>;
   apiRef?: Ref<EditorApi>;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -84,30 +94,64 @@ export function Editor(props: {
   callbacks.current = props;
   const markers = useRef(new Set<Marker>());
 
-  /** from〜to をファイルのリンクで置き換える(リンクが決まるまで待つ) */
-  const insertFiles = (v: EditorView, files: File[], source: FileSource, from: number, to: number) => {
-    const handler = callbacks.current.onInsertFiles;
-    if (!handler || !files.length) return;
+  // 画像の表示: リンクの解決に使う一覧を ref で渡し、変わったら解決し直させる
+  const settings = useSettings();
+  const auth = useAuth();
+  const { files, entries } = useVaultFiles(props.vaultId);
+  const resolver = useRef<ImageResolver | null>(null);
+  const imagesCompartment = useRef(new Compartment());
+  const notePath = props.notePath;
+  const signedIn = auth.status === 'signed-in';
+  resolver.current = {
+    resolve(ref) {
+      const id = ref.markdown ? files.resolveRelative(safeDecode(ref.target), notePath) : files.resolve(ref.target, notePath);
+      return id ? (entries.get(id) ?? null) : null;
+    },
+    client: () => (authStatus() === 'signed-in' ? driveClient() : null),
+    signedIn,
+  };
+  useEffect(() => {
+    view.current?.dispatch({ effects: refreshImages.of(null) });
+  }, [files, entries, notePath, signedIn]);
+  useEffect(() => {
+    view.current?.dispatch({
+      effects: imagesCompartment.current.reconfigure(settings.editorImages ? editorImages(() => resolver.current) : []),
+    });
+  }, [settings.editorImages]);
+
+  /** from〜to を、produce が返す文字列で置き換える(文字列が決まるまで待ち、その間の編集に合わせて位置を動かす) */
+  const insertLater = (
+    v: EditorView,
+    produce: () => Promise<{ text: string; block: boolean } | null>,
+    userEvent: string,
+    from: number,
+    to: number,
+  ) => {
     const marker: Marker = { from, to };
     markers.current.add(marker);
-    void handler(files, source)
-      .then((text) => {
-        if (!text || view.current !== v) return;
+    void produce()
+      .then((r) => {
+        if (!r?.text || view.current !== v) return;
         const end = Math.max(marker.from, marker.to);
         // 画像は行の途中に入れず、前後で改行して 1 行にする
         const doc = v.state.doc;
-        const before = marker.from > 0 && doc.sliceString(marker.from - 1, marker.from) !== '\n' ? '\n' : '';
-        const after = end < doc.length && doc.sliceString(end, end + 1) !== '\n' ? '\n' : '';
-        const insert = `${before}${text}${after}`;
+        const before = r.block && marker.from > 0 && doc.sliceString(marker.from - 1, marker.from) !== '\n' ? '\n' : '';
+        const after = r.block && end < doc.length && doc.sliceString(end, end + 1) !== '\n' ? '\n' : '';
         v.dispatch({
-          changes: { from: marker.from, to: end, insert },
-          selection: { anchor: marker.from + before.length + text.length },
+          changes: { from: marker.from, to: end, insert: `${before}${r.text}${after}` },
+          selection: { anchor: marker.from + before.length + r.text.length },
           scrollIntoView: true,
-          userEvent: `input.${source}`,
+          userEvent,
         });
         v.focus();
       })
       .finally(() => markers.current.delete(marker));
+  };
+
+  const insertFiles = (v: EditorView, files: File[], source: FileSource, from: number, to: number) => {
+    const handler = callbacks.current.onInsertFiles;
+    if (!handler || !files.length) return;
+    insertLater(v, async () => ({ text: await handler(files, source), block: true }), `input.${source}`, from, to);
   };
 
   useImperativeHandle(props.apiRef, () => ({
@@ -138,6 +182,7 @@ export function Editor(props: {
           syntaxHighlighting(markdownHighlight),
           highlightSelectionMatches(),
           EditorView.lineWrapping,
+          imagesCompartment.current.of(getSettings().editorImages ? editorImages(() => resolver.current) : []),
           placeholder('ここに書く…'),
           theme,
           EditorView.updateListener.of((u) => {
@@ -152,12 +197,23 @@ export function Editor(props: {
           }),
           EditorView.domEventHandlers({
             dragover(e) {
-              if (!e.dataTransfer?.types.includes('Files')) return false;
+              const types = e.dataTransfer?.types ?? [];
+              if (!types.includes('Files') && !types.includes(ENTRY_DRAG_TYPE)) return false;
               e.preventDefault();
-              e.dataTransfer.dropEffect = 'copy';
+              if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
               return true;
             },
             drop(e, v) {
+              // ファイルツリーから落としたノート・ファイル → リンクを入れる
+              const entryId = e.dataTransfer?.getData(ENTRY_DRAG_TYPE);
+              if (entryId) {
+                const handler = callbacks.current.onInsertEntry;
+                e.preventDefault();
+                if (!handler) return true;
+                const pos = v.posAtCoords({ x: e.clientX, y: e.clientY }) ?? v.state.selection.main.head;
+                insertLater(v, () => handler(entryId), 'input.drop', pos, pos);
+                return true;
+              }
               const files = [...(e.dataTransfer?.files ?? [])];
               if (!files.length) return false;
               // ファイルはここで受け取る(ブラウザにファイルを開かせない)

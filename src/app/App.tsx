@@ -10,6 +10,7 @@ import { NoteView } from './NoteView';
 import { QuickSwitcher } from './QuickSwitcher';
 import { SearchPanel } from './SearchPanel';
 import { saver } from './saver-store';
+import { SettingsDialog } from './SettingsDialog';
 import { uploader, useUploadStatus } from './upload-store';
 import { VaultSetup } from './VaultSetup';
 
@@ -43,6 +44,7 @@ export function App() {
   // undefined: 読み込み中、null: Vault 未設定
   const vault = useLiveQuery(getVaultSetting, [], undefined);
   const [choosingVault, setChoosingVault] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [selected, setSelected] = useState<string | null>(loadSelected);
   const [progress, setProgress] = useState<SyncProgress | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -308,6 +310,9 @@ export function App() {
           </span>
         )}
         <span className="spacer" />
+        <button type="button" onClick={() => setShowSettings(true)} title="設定">
+          設定
+        </button>
         {vault && auth.status === 'signed-in' && (
           <button type="button" onClick={onSyncClick} disabled={syncing}>
             {syncing ? '同期中…' : '同期'}
@@ -387,6 +392,7 @@ export function App() {
         ) : null}
       </div>
 
+      {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
       {switcherOpen && vault && (
         <QuickSwitcher
           vaultId={vault.folderId}

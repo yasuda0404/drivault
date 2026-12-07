@@ -17,7 +17,7 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
-import { isImagePath } from './image-path';
+import { isImagePath, parseImageAlias, type ImageAlias } from './image-path';
 
 export interface WikiLink {
   /** ノート名またはパス(.md なし)。空なら同じノートの中 */
@@ -51,28 +51,7 @@ export function parseWikiLink(match: string): WikiLink | null {
   };
 }
 
-export { isImagePath };
-
-export interface ImageAlias {
-  alt: string | null;
-  width?: number;
-  height?: number;
-}
-
-/**
- * 画像の別名部分を読む(Obsidian と同じ)。
- * "300" → 幅 300、"300x200" → 幅と高さ、"説明|300" → 代替テキストと幅、それ以外は代替テキスト
- */
-export function parseImageAlias(alias: string | null | undefined): ImageAlias {
-  const raw = alias?.trim() ?? '';
-  const m = /^(?:(.*)\|)?\s*(\d+)(?:\s*x\s*(\d+))?\s*$/.exec(raw);
-  if (!m) return { alt: raw || null };
-  return {
-    alt: m[1]?.trim() || null,
-    width: Number(m[2]),
-    ...(m[3] ? { height: Number(m[3]) } : {}),
-  };
-}
+export { isImagePath, parseImageAlias, type ImageAlias };
 
 const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 

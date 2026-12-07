@@ -3,10 +3,12 @@
  */
 import { useSyncExternalStore } from 'react';
 import { isImagePath } from '../markdown/image-path';
-import { attachmentFolderFor, loadAttachmentConfig, planAttachments } from '../vault/attachments';
+import { attachmentFolderFor, linkTo, loadAttachmentConfig, planAttachments } from '../vault/attachments';
 import { db, UPLOAD_PREFIX } from '../vault/db';
 import { Uploader, type UploadStatus } from '../vault/uploader';
 import { authStatus, driveClient } from './auth-store';
+import { getSettings } from './settings';
+import { shrinkImage } from './shrink';
 
 const signedInClient = () => (authStatus() === 'signed-in' ? driveClient() : null);
 
@@ -70,11 +72,41 @@ export async function prepareImages(vaultId: string, notePath: string, files: re
     new Date(),
   );
 
-  const data = await Promise.all(images.map((f) => f.arrayBuffer()));
+  // 設定で有効なら、大きな写真を縮めてから入れる
+  const settings = getSettings();
+  const data = await Promise.all(
+    images.map(async (f) =>
+      (settings.shrinkImages ? await shrinkImage(f, mimeOf(f), settings.shrinkMaxPx) : f).arrayBuffer(),
+    ),
+  );
   await uploader.enqueue(
     final.map((p, i) => ({ vaultId, folderPath: p.folderPath, name: p.name, mimeType: mimeOf(images[i] as File), data: data[i] as ArrayBuffer })),
   );
   return { text: final.map((p) => p.link).join('\n'), skipped };
+}
+
+export interface EntryLink {
+  text: string;
+  /** 画像の埋め込みは 1 行にする */
+  block: boolean;
+}
+
+/**
+ * ファイルツリーからエディタに落としたノート・ファイルへのリンク。
+ * ノートは [[名前]]、画像は ![[名前.png]]、それ以外のファイルは [[名前.pdf]](Obsidian の設定があれば従う)
+ */
+export async function linkForEntry(vaultId: string, notePath: string, entryId: string): Promise<EntryLink | null> {
+  const entry = await db.entries.get(entryId);
+  if (!entry || entry.vaultId !== vaultId || entry.kind === 'folder') return null;
+  const config = await loadAttachmentConfig(vaultId, signedInClient());
+  const key = (n: string) => n.normalize('NFC').toLowerCase();
+  const same = await db.entries
+    .where('vaultId')
+    .equals(vaultId)
+    .filter((e) => e.kind === entry.kind && key(e.name) === key(entry.name))
+    .count();
+  const image = entry.kind === 'file' && isImagePath(entry.name);
+  return { text: linkTo(config, entry.path, notePath, same <= 1, image), block: image };
 }
 
 function mimeOf(f: File): string {

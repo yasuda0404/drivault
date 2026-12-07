@@ -125,6 +125,20 @@ export function attachmentLink(
   notePath: string,
   nameIsUnique: boolean,
 ): string {
+  return linkTo(config, filePath, notePath, nameIsUnique, true);
+}
+
+/**
+ * ファイル(ノート・添付)へのリンク。embed なら先頭に !。
+ * ノートへの [[ ]] は .md を書かず、[テキスト](パス) は .md まで書く(Obsidian と同じ)
+ */
+export function linkTo(
+  config: AttachmentConfig,
+  filePath: string,
+  notePath: string,
+  nameIsUnique: boolean,
+  embed: boolean,
+): string {
   const name = filePath.slice(filePath.lastIndexOf('/') + 1);
   const target =
     config.linkFormat === 'absolute'
@@ -134,7 +148,12 @@ export function attachmentLink(
         : nameIsUnique
           ? name
           : filePath;
-  return config.markdownLinks ? `![](${encodeLinkPath(target)})` : `![[${target}]]`;
+  const bang = embed ? '!' : '';
+  if (config.markdownLinks) {
+    const label = embed ? '' : name.replace(/\.md$/i, '');
+    return `${bang}[${label}](${encodeLinkPath(target)})`;
+  }
+  return `${bang}[[${target.replace(/\.md$/i, '')}]]`;
 }
 
 export interface PlannedAttachment {

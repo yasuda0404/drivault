@@ -11,9 +11,9 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { db, type Entry } from '../vault/db';
 import { buildTree, displayName, type TreeNode } from '../vault/tree';
+import { ENTRY_DRAG_TYPE } from './drag';
 
 const EXPANDED_KEY = 'drivault.expandedFolders';
-const DRAG_TYPE = 'application/x-drivault-entry';
 /** ドラッグ中、閉じたフォルダの上にこれだけ留まると開く */
 const HOVER_OPEN_MS = 600;
 
@@ -110,7 +110,8 @@ export function FileTree(props: {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const canDropInto = (parentId: string) => !!dragging && dragging.parentId !== parentId && dragging.id !== parentId;
+  // ツリー内の移動はサインイン中だけ(エディタへのドラッグはいつでもできる)
+  const canDropInto = (parentId: string) => canEdit && !!dragging && dragging.parentId !== parentId && dragging.id !== parentId;
 
   const dragOver = (e: React.DragEvent, parentId: string, openFolder?: string) => {
     if (!dragging) return;
@@ -133,9 +134,9 @@ export function FileTree(props: {
   const drop = (e: React.DragEvent, parentId: string) => {
     e.preventDefault();
     e.stopPropagation();
-    const id = e.dataTransfer.getData(DRAG_TYPE);
+    const id = e.dataTransfer.getData(ENTRY_DRAG_TYPE);
     endDrag();
-    if (id && canDropIntoId(id, parentId)) props.onMove(id, parentId);
+    if (id && canEdit && canDropIntoId(id, parentId)) props.onMove(id, parentId);
   };
   const canDropIntoId = (id: string, parentId: string) => {
     const e = byId.get(id);
@@ -169,8 +170,9 @@ export function FileTree(props: {
     onSelect: props.onSelect,
     openMenu,
     startDrag: (e, entry) => {
-      e.dataTransfer.setData(DRAG_TYPE, entry.id);
-      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData(ENTRY_DRAG_TYPE, entry.id);
+      // ツリー内では移動、エディタに落とせばリンクの挿入(コピー)
+      e.dataTransfer.effectAllowed = 'copyMove';
       setDragging(entry);
     },
     endDrag,
@@ -264,7 +266,7 @@ function Node({ node, ctx }: { node: TreeNode; ctx: NodeContext }) {
 
   // ファイルの上に離したら、そのファイルのあるフォルダへ
   const dragProps = {
-    draggable: ctx.canEdit,
+    draggable: true,
     onDragStart: (e: React.DragEvent) => ctx.startDrag(e, entry),
     onDragEnd: ctx.endDrag,
     onDragOver: (e: React.DragEvent) => ctx.dragOver(e, entry.parentId),

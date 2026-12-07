@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   attachmentFolderFor,
   attachmentLink,
+  linkTo,
   DEFAULT_CONFIG,
   loadAttachmentConfig,
   parseObsidianAppJson,
@@ -134,5 +135,19 @@ describe('loadAttachmentConfig', () => {
     expect(reads).toBe(1);
     await appJson('r2');
     expect((await loadAttachmentConfig('V', null)).folder).toBe('./');
+  });
+});
+
+describe('linkTo', () => {
+  it('links notes without .md in wikilinks and with it in markdown links', () => {
+    expect(linkTo(DEFAULT_CONFIG, 'daily/会議メモ.md', 'n.md', true, false)).toBe('[[会議メモ]]');
+    expect(linkTo(DEFAULT_CONFIG, 'daily/会議メモ.md', 'n.md', false, false)).toBe('[[daily/会議メモ]]');
+    expect(linkTo(cfg({ markdownLinks: true, linkFormat: 'relative' }), 'daily/会議 メモ.md', 'projects/n.md', true, false)).toBe(
+      '[会議 メモ](../daily/会議%20メモ.md)',
+    );
+  });
+
+  it('links other files without embedding them', () => {
+    expect(linkTo(DEFAULT_CONFIG, 'docs/spec.pdf', 'n.md', true, false)).toBe('[[spec.pdf]]');
   });
 });
