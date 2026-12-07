@@ -48,11 +48,21 @@ export function localDate(now: Date): string {
   return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
 }
 
-/** 新しいノートの本文(プロパティ・題名の見出し・本文・タグ) */
-export function noteTemplate(title: string, now: Date): string {
-  return ['---', `title: ${yamlString(title)}`, 'tags: [gdmemo]', `created: ${localDate(now)}`, '---', '', `# ${title}`, '', '本文です', '', '#gdmemo', ''].join(
-    '\n',
-  );
+/** 新しいノートの本文(プロパティ・題名の見出し・本文・タグ)。タグはフォルダの設定(__init__.md)から */
+export function noteTemplate(title: string, now: Date, tags: readonly string[] = ['gdmemo']): string {
+  return [
+    '---',
+    `title: ${yamlString(title)}`,
+    `tags: [${tags.map(yamlString).join(', ')}]`,
+    `created: ${localDate(now)}`,
+    '---',
+    '',
+    `# ${title}`,
+    '',
+    '本文です',
+    '',
+    ...(tags.length ? [tags.map((t) => `#${t}`).join(' '), ''] : []),
+  ].join('\n');
 }
 
 /** YAML の値として安全に書く(記号で始まる・: を含むなどのときは引用符で囲む) */
@@ -91,9 +101,20 @@ export async function createNote(
   parentId: string,
   base = '無題',
   now = new Date(),
+  tags?: readonly string[],
 ): Promise<string> {
   const name = uniqueNoteName(base, await siblingNames(vaultId, parentId));
-  const text = noteTemplate(name.replace(/\.md$/, ''), now);
+  return createNoteWithText(client, vaultId, parentId, name, noteTemplate(name.replace(/\.md$/, ''), now, tags));
+}
+
+/** 決まった名前(.md 付き)と本文でノートを作る。作ったノートの ID を返す */
+export async function createNoteWithText(
+  client: NotesClient,
+  vaultId: string,
+  parentId: string,
+  name: string,
+  text: string,
+): Promise<string> {
   const file = await client.createFile(name, parentId, text);
   const dir = folderPathOf(parentId, vaultId, await db.entries.get(parentId));
   const entry = toEntry({ ...file, path: dir ? `${dir}/${file.name}` : file.name }, vaultId);

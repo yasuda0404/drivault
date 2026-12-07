@@ -2,9 +2,9 @@
  * ファイルツリー。
  * - フォルダの開閉(開いているフォルダは覚えておく。開いたノートのフォルダは自動で開く)
  * - 右クリックメニュー
- *   - フォルダ: 新規ノート・新規フォルダ(そのフォルダの中に)・フォルダを削除
+ *   - フォルダ: 新規ノート・新規フォルダ(そのフォルダの中に)・フォルダの設定(__init__.md)・フォルダを削除
  *   - ファイル: 削除
- *   - 余白: 新規ノート・新規フォルダ(Vault の直下に)
+ *   - 余白: 新規ノート・新規フォルダ(Vault の直下に)・Vault の設定(直下の __init__.md)
  * - ファイルをドラッグしてフォルダ(またはノートのあるフォルダ・Vault の直下)へ移動
  */
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -49,6 +49,8 @@ export function FileTree(props: {
   /** サインイン中など、作成・移動ができるとき */
   canEdit: boolean;
   onCreateIn: (parentId: string) => void;
+  /** フォルダの設定(__init__.md)を開く(無ければ作る) */
+  onOpenSettings: (folderId: string) => void;
   /** フォルダを作る。失敗したら例外(名前の入力欄にエラーを出す) */
   onCreateFolder: (parentId: string, name: string) => Promise<void>;
   /** ファイル・フォルダを削除する(確認は呼び出し側で行う) */
@@ -204,6 +206,7 @@ export function FileTree(props: {
           menu={menu}
           canEdit={canEdit}
           onCreateNote={(parentId) => props.onCreateIn(parentId)}
+          onOpenSettings={props.onOpenSettings}
           onCreateFolder={startNewFolder}
           onTrash={props.onTrash}
           vaultId={vaultId}
@@ -306,6 +309,7 @@ function ContextMenu(props: {
   canEdit: boolean;
   onCreateNote: (parentId: string) => void;
   onCreateFolder: (parentId: string) => void;
+  onOpenSettings: (folderId: string) => void;
   onTrash: (entry: Entry) => void;
   onClose: () => void;
 }) {
@@ -347,10 +351,12 @@ function ContextMenu(props: {
   const label = entry ? (entry.kind === 'note' ? displayName(entry) : entry.name) : 'Vault の直下';
   // 作成はフォルダの中か Vault の直下に
   const parentId = !entry ? props.vaultId : entry.kind === 'folder' ? entry.id : null;
-  const items: { label: string; danger?: boolean; run: () => void }[] = [];
+  // anytime: サインインしていなくても使える(既にある設定を開くだけのこともあるため)
+  const items: { label: string; danger?: boolean; anytime?: boolean; run: () => void }[] = [];
   if (parentId) {
     items.push({ label: '新規ノート', run: () => props.onCreateNote(parentId) });
     items.push({ label: '新規フォルダ', run: () => props.onCreateFolder(parentId) });
+    items.push({ label: entry ? 'フォルダの設定' : 'Vault の設定', anytime: true, run: () => props.onOpenSettings(parentId) });
   }
   if (entry) {
     items.push({ label: entry.kind === 'folder' ? 'フォルダを削除' : '削除', danger: true, run: () => props.onTrash(entry) });
@@ -371,8 +377,8 @@ function ContextMenu(props: {
           type="button"
           role="menuitem"
           className={item.danger ? 'danger' : undefined}
-          disabled={!canEdit}
-          title={canEdit ? undefined : 'サインインすると使えます'}
+          disabled={!canEdit && !item.anytime}
+          title={canEdit || item.anytime ? undefined : 'サインインすると使えます'}
           onClick={() => {
             onClose();
             item.run();

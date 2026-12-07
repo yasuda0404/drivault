@@ -214,3 +214,17 @@ describe('retitle', () => {
     expect(retitle('---\n# 無題\ntitle: x\n---\n本文', '無題', '新')).toBeNull();
   });
 });
+
+describe('noteTemplate with folder tags', () => {
+  it('writes the given tags in the properties and the body', () => {
+    const text = noteTemplate('週報', new Date(2026, 11, 7), ['work', 'weekly-report']);
+    expect(text).toContain('tags: [work, weekly-report]');
+    expect(text).toContain('\n#work #weekly-report\n');
+  });
+
+  it('writes no tag line when there are no tags', () => {
+    const text = noteTemplate('メモ', new Date(2026, 11, 7), []);
+    expect(text).toContain('tags: []');
+    expect(text.trimEnd().endsWith('本文です')).toBe(true);
+  });
+});

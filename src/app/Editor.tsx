@@ -43,10 +43,11 @@ const markdownHighlight = HighlightStyle.define([
 ]);
 
 const theme = EditorView.theme({
-  '&': { color: 'var(--text)', backgroundColor: 'transparent', fontSize: '15px' },
+  // フォントはフォルダの設定(__init__.md)から、CSS の変数で受け取る
+  '&': { color: 'var(--text)', backgroundColor: 'transparent', fontSize: 'var(--editor-font-size, 15px)' },
   '&.cm-focused': { outline: 'none' },
   '.cm-content': {
-    fontFamily: "system-ui, -apple-system, 'Hiragino Sans', 'Noto Sans JP', sans-serif",
+    fontFamily: "var(--editor-font, system-ui, -apple-system, 'Hiragino Sans', 'Noto Sans JP', sans-serif)",
     lineHeight: '1.75',
     caretColor: 'var(--accent)',
     padding: '0 0 40vh',

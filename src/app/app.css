@@ -397,7 +397,9 @@ button.primary {
 /* ---- 閲覧表示 ---- */
 
 .preview {
-  font-size: 15px;
+  /* フォントはフォルダの設定(__init__.md)から */
+  font-family: var(--preview-font, inherit);
+  font-size: var(--preview-font-size, 15px);
   line-height: 1.8;
   overflow-wrap: anywhere;
 }

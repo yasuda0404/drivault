@@ -7,6 +7,7 @@ import { fetchContent } from '../vault/sync';
 import { displayName } from '../vault/tree';
 import { driveClient, ensureFreshToken, errorText, useAuth } from './auth-store';
 import type { EditorApi, FileSource } from './Editor';
+import { fontStyle, useFolderConfig } from './folder-settings';
 import { saver, useSaveState } from './saver-store';
 import { linkForEntry, prepareImages } from './upload-store';
 
@@ -62,6 +63,9 @@ export function NoteView(props: {
   const entry = useLiveQuery(async () => (await db.entries.get(id)) ?? null, [id]);
   const content = useLiveQuery(async () => (await db.contents.get(id)) ?? null, [id]);
   const saveState = useSaveState(id);
+  // フォントは、ノートのあるフォルダの設定(__init__.md)から
+  const folderPath = entry?.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/')) : '';
+  const folderConfig = useFolderConfig(entry?.vaultId ?? '', folderPath);
   const [fetchError, setFetchError] = useState<string | null>(null);
   /** 画像を入れたときの知らせ(入れなかったファイルなど) */
   const [insertNotice, setInsertNotice] = useState<string | null>(null);
@@ -156,7 +160,7 @@ export function NoteView(props: {
   if (entry === null) return <p className="empty">このノートは Vault にありません。</p>;
 
   return (
-    <article className="note">
+    <article className="note" style={fontStyle(folderConfig)}>
       <header className="note-header">
         <div className="note-title-row">
           <NoteTitle entry={entry} canRename={auth.status === 'signed-in'} startEditing={props.renameOnOpen} />

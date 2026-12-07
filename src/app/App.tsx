@@ -1,11 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { db, getVaultSetting, type Entry } from '../vault/db';
-import { createFolder, createNote, descendantIds, moveEntry, trashFolder, trashNote } from '../vault/notes';
+import { expandNoteName, initTemplate, INIT_NAME } from '../vault/folder-config';
+import { createFolder, createNote, createNoteWithText, descendantIds, moveEntry, trashFolder, trashNote } from '../vault/notes';
 import { displayName } from '../vault/tree';
 import { pollChanges, syncVault, type SyncProgress } from '../vault/sync';
 import { authStatus, driveClient, ensureFreshToken, errorText, signIn, signOut, useAuth } from './auth-store';
 import { FileTree } from './FileTree';
+import { folderConfigFor } from './folder-settings';
 import { NoteView } from './NoteView';
 import { QuickSwitcher } from './QuickSwitcher';
 import { SearchPanel } from './SearchPanel';
@@ -202,11 +204,40 @@ export function App() {
    * テンプレートつきのノートを作って開く。parentId を省くと Vault の直下。
    * name を指定しなければ「無題」で作り、題名の入力欄を開く。
    */
+  /** フォルダの設定(__init__.md)を開く。無ければ、今の設定をコメントで書いたものを作る */
+  const openFolderSettings = (folderId: string) => {
+    if (!vault) return;
+    void (async () => {
+      const existing = (await db.entries.where('parentId').equals(folderId).toArray()).find(
+        (e) => e.vaultId === vault.folderId && e.name === INIT_NAME,
+      );
+      if (existing) {
+        select(existing.id);
+        return;
+      }
+      if (authStatus() !== 'signed-in') {
+        setSyncError('フォルダの設定を作れません — サインインしてください');
+        return;
+      }
+      const label = folderId === vault.folderId ? 'Vault 全体' : `「${(await db.entries.get(folderId))?.name ?? ''}」フォルダ`;
+      const text = initTemplate(await folderConfigFor(vault.folderId, folderId), label);
+      await ensureFreshToken();
+      select(await createNoteWithText(driveClient(), vault.folderId, folderId, INIT_NAME, text));
+    })().catch((e: unknown) => setSyncError(`フォルダの設定を作れません — ${errorText(e)}`));
+  };
+
   const createAndOpen = (name?: string, parentId?: string) => {
     if (!vault || creating) return;
     setCreating(true);
     ensureFreshToken()
-      .then(() => createNote(driveClient(), vault.folderId, parentId ?? vault.folderId, name?.trim() || undefined))
+      .then(async () => {
+        // 名前とタグは、作る場所のフォルダの設定(__init__.md)から
+        const folder = parentId ?? vault.folderId;
+        const config = await folderConfigFor(vault.folderId, folder);
+        const now = new Date();
+        const base = name?.trim() || expandNoteName(config.newNoteName, now);
+        return createNote(driveClient(), vault.folderId, folder, base, now, config.tags);
+      })
       .then((id) => {
         setJustCreated(name ? null : id);
         select(id);
@@ -265,7 +296,7 @@ export function App() {
         <span className="sync-status" role="status">
           {syncError ? (
             <span className="error">
-              {/^(ノートを作れません|移動できません|削除できません)/.test(syncError) ? syncError : `同期に失敗: ${syncError}`}
+              {/^(ノートを作れません|移動できません|削除できません|フォルダの設定を作れません)/.test(syncError) ? syncError : `同期に失敗: ${syncError}`}
               <button type="button" className="dismiss" onClick={() => setSyncError(null)} aria-label="閉じる">
                 ×
               </button>
@@ -361,6 +392,7 @@ export function App() {
                   onSelect={select}
                   canEdit={auth.status === 'signed-in'}
                   onCreateIn={(parentId) => createAndOpen(undefined, parentId)}
+                  onOpenSettings={openFolderSettings}
                   onCreateFolder={createFolderIn}
                   onTrash={trashEntry}
                   onMove={moveTo}
