@@ -12,20 +12,19 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1b1c1f;
-    --sidebar: #222327;
-    --text: #e4e5e8;
-    --muted: #979ba3;
-    --border: #33353a;
-    --accent: #9d86ff;
-    --accent-soft: #34305a;
-    --accent-text: #15121f;
-    --danger: #ff6b66;
-    --code-bg: #26282c;
-    color-scheme: dark;
-  }
+/* 濃い色の画面。data-theme は settings.ts が付ける(自動のときは OS の設定から決める) */
+:root[data-theme='dark'] {
+  --bg: #1b1c1f;
+  --sidebar: #222327;
+  --text: #e4e5e8;
+  --muted: #979ba3;
+  --border: #33353a;
+  --accent: #9d86ff;
+  --accent-soft: #34305a;
+  --accent-text: #15121f;
+  --danger: #ff6b66;
+  --code-bg: #26282c;
+  color-scheme: dark;
 }
 
 * {

@@ -2,11 +2,17 @@
  * 設定(この端末のブラウザに保存)。
  */
 import { useEffect, useRef } from 'react';
-import { SHRINK_SIZES, updateSettings, useSettings } from './settings';
+import { SHRINK_SIZES, type Theme, updateSettings, useSettings } from './settings';
+
+const THEME_LABELS: [Theme, string][] = [
+  ['auto', '自動(OS の設定に合わせる)'],
+  ['light', 'ライト'],
+  ['dark', 'ダーク'],
+];
 
 export function SettingsDialog(props: { onClose: () => void }) {
   const settings = useSettings();
-  const first = useRef<HTMLInputElement>(null);
+  const first = useRef<HTMLSelectElement>(null);
 
   useEffect(() => {
     first.current?.focus();
@@ -22,10 +28,23 @@ export function SettingsDialog(props: { onClose: () => void }) {
         <p className="hint">この端末のブラウザに保存します。</p>
 
         <fieldset>
+          <legend>表示</legend>
+          <label>
+            画面の色
+            <select ref={first} value={settings.theme} onChange={(e) => updateSettings({ theme: e.target.value as Theme })}>
+              {THEME_LABELS.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </fieldset>
+
+        <fieldset>
           <legend>画像</legend>
           <label>
             <input
-              ref={first}
               type="checkbox"
               checked={settings.editorImages}
               onChange={(e) => updateSettings({ editorImages: e.target.checked })}
