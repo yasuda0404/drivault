@@ -447,7 +447,12 @@ function AuthButton() {
       return null;
     case 'signed-in':
       return (
-        <button type="button" className="secondary" onClick={signOut}>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => void signOut()}
+          title="サインアウトし、この端末に残したノートを消します(次にサインインしたら Drive から取り直します)"
+        >
           サインアウト
         </button>
       );

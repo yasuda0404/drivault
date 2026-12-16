@@ -132,3 +132,20 @@ export async function getVaultSetting(): Promise<VaultSetting | null> {
 export async function setVaultSetting(vault: VaultSetting): Promise<void> {
   await db.settings.put({ key: 'vault', value: vault });
 }
+
+/** サインアウトで消すと失われるもの(Drive にまだ届いていない編集・画像)の件数 */
+export async function countUnsynced(): Promise<{ edits: number; uploads: number }> {
+  const [edits, uploads] = await Promise.all([db.contents.where('dirty').equals(1).count(), db.uploads.count()]);
+  return { edits, uploads };
+}
+
+/**
+ * Vault の中身のキャッシュ(ファイル一覧・本文・画像・アップロード待ち・同期の位置)を消す。
+ * 選んでいる Vault(settings の 'vault')だけは残し、次にサインインしたら Drive から取り直す。
+ */
+export async function clearVaultCache(): Promise<void> {
+  await db.transaction('rw', [db.entries, db.contents, db.blobs, db.uploads, db.uploadData, db.settings], async () => {
+    await Promise.all([db.entries.clear(), db.contents.clear(), db.blobs.clear(), db.uploads.clear(), db.uploadData.clear()]);
+    await db.settings.where('key').notEqual('vault').delete();
+  });
+}

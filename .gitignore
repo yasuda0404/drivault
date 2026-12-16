@@ -7,3 +7,6 @@ coverage/
 .DS_Store
 *.log
 mise.local.toml
+
+# 公開サーバー用の設定(Basic 認証のパスワードを含むので Git に入れない)
+/deploy/

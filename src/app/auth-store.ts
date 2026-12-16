@@ -4,6 +4,7 @@
 import { useSyncExternalStore } from 'react';
 import { Auth } from '../auth';
 import { DriveClient } from '../drive';
+import { clearVaultCache, countUnsynced } from '../vault/db';
 
 export type AuthStatus = 'no-client-id' | 'loading' | 'signed-out' | 'signed-in';
 
@@ -65,9 +66,33 @@ export function signIn(): Promise<void> {
   );
 }
 
-export function signOut(): void {
+/** サインアウトで消す、この端末のブラウザに残した表示の記録 */
+const LOCAL_KEYS = ['drivault.selectedNote', 'drivault.recentNotes', 'drivault.expandedFolders'];
+
+/**
+ * サインアウトし、この端末に残したノートのキャッシュを消す(共用の PC で他の人に読まれないように)。
+ * Drive にまだ届いていない編集・画像があれば、消してよいか確かめる。やめたら false。
+ * 消したあとは、メモリ上の状態(検索の索引・画像の表示など)も残さないよう読み込み直す。
+ */
+export async function signOut(): Promise<boolean> {
+  const { edits, uploads } = await countUnsynced();
+  if (edits || uploads) {
+    const what = [edits && `保存していない編集 ${edits} 件`, uploads && `送信待ちの画像 ${uploads} 件`].filter(Boolean).join('と、');
+    const ok = confirm(
+      `Drive にまだ届いていない${what}があります。サインアウトすると、この端末から消えて失われます。\n\n` +
+        'サインアウトしますか?(保存が終わるのを待つなら「キャンセル」)',
+    );
+    if (!ok) return false;
+  }
   auth?.signOut();
   set({ status: 'signed-out', error: null });
+  try {
+    await clearVaultCache();
+  } finally {
+    for (const key of LOCAL_KEYS) localStorage.removeItem(key);
+    location.reload();
+  }
+  return true;
 }
 
 /** トークンが切れかけていれば、クリックの中で取り直す */
