@@ -132,11 +132,36 @@ describe('note operations', () => {
     expect(await db.entries.get('a')).toMatchObject({ parentId: 'v', path: '無題.md' });
   });
 
-  it('refuses moves that would clash, go nowhere or move folders', async () => {
+  it('moves a folder with everything inside it', async () => {
+    await db.entries.bulkPut([
+      entry('dir2', 'projects', 'v', 'projects', 'folder'),
+      entry('sub', 'img', 'dir', 'daily/img', 'folder'),
+      entry('pic', 'p.png', 'sub', 'daily/img/p.png', 'file'),
+    ]);
+    await db.uploads.clear();
+    await db.uploads.bulkPut([
+      { id: 'u1', vaultId: 'v', folderPath: 'daily/img', name: 'x.png', mimeType: 'image/png', size: 1, createdAt: 0 },
+      { id: 'u2', vaultId: 'v', folderPath: 'dailyX', name: 'y.png', mimeType: 'image/png', size: 1, createdAt: 0 },
+    ]);
+    await moveEntry(drive, 'dir', 'dir2');
+    expect(drive.moved).toEqual([['dir', 'dir2', 'v']]);
+    expect(await db.entries.get('dir')).toMatchObject({ parentId: 'dir2', path: 'projects/daily' });
+    expect((await db.entries.get('a'))?.path).toBe('projects/daily/無題.md');
+    expect((await db.entries.get('sub'))?.path).toBe('projects/daily/img');
+    expect((await db.entries.get('pic'))?.path).toBe('projects/daily/img/p.png');
+    expect((await db.uploads.get('u1'))?.folderPath).toBe('projects/daily/img');
+    expect((await db.uploads.get('u2'))?.folderPath).toBe('dailyX');
+    await moveEntry(drive, 'sub', 'v');
+    expect((await db.entries.get('pic'))?.path).toBe('img/p.png');
+  });
+
+  it('refuses moves that would clash, go nowhere or loop', async () => {
     await db.entries.put(entry('dup', '無題.md', 'v', '無題.md'));
+    await db.entries.put(entry('sub', 'sub', 'dir', 'daily/sub', 'folder'));
     await expect(moveEntry(drive, 'a', 'v')).rejects.toThrow('同じ名前');
     await expect(moveEntry(drive, 'a', 'missing')).rejects.toThrow('移動先');
-    await expect(moveEntry(drive, 'dir', 'v')).rejects.toThrow('フォルダ');
+    await expect(moveEntry(drive, 'dir', 'sub')).rejects.toThrow('自分自身');
+    await expect(moveEntry(drive, 'dir', 'dir')).rejects.toThrow('自分自身');
     await moveEntry(drive, 'a', 'dir'); // 同じフォルダなら何もしない
     expect(drive.moved).toEqual([]);
   });

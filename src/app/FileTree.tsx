@@ -5,7 +5,8 @@
  *   - フォルダ: 新規ノート・新規フォルダ(そのフォルダの中に)・フォルダの設定(__init__.md)・フォルダを削除
  *   - ファイル: 削除
  *   - 余白: 新規ノート・新規フォルダ(Vault の直下に)・Vault の設定(直下の __init__.md)
- * - ファイルをドラッグしてフォルダ(またはノートのあるフォルダ・Vault の直下)へ移動
+ * - ファイル・フォルダをドラッグしてフォルダ(またはノートのあるフォルダ・Vault の直下)へ移動。
+ *   フォルダを別のフォルダに落とすと入れ子になる(自分自身や配下のフォルダへは移せない)
  */
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -113,7 +114,7 @@ export function FileTree(props: {
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // ツリー内の移動はサインイン中だけ(エディタへのドラッグはいつでもできる)
-  const canDropInto = (parentId: string) => canEdit && !!dragging && dragging.parentId !== parentId && dragging.id !== parentId;
+  const canDropInto = (parentId: string) => canEdit && !!dragging && canDropIntoId(dragging.id, parentId);
 
   const dragOver = (e: React.DragEvent, parentId: string, openFolder?: string) => {
     if (!dragging) return;
@@ -142,7 +143,12 @@ export function FileTree(props: {
   };
   const canDropIntoId = (id: string, parentId: string) => {
     const e = byId.get(id);
-    return !!e && e.parentId !== parentId && e.id !== parentId;
+    if (!e || e.parentId === parentId) return false;
+    // フォルダは自分自身や配下のフォルダへは移せない(移動先の祖先をたどって確かめる)
+    for (let p: string | undefined = parentId, n = 0; p && p !== vaultId && n < 1000; p = byId.get(p)?.parentId, n++) {
+      if (p === e.id) return false;
+    }
+    return true;
   };
 
   const endDrag = () => {
@@ -173,8 +179,8 @@ export function FileTree(props: {
     openMenu,
     startDrag: (e, entry) => {
       e.dataTransfer.setData(ENTRY_DRAG_TYPE, entry.id);
-      // ツリー内では移動、エディタに落とせばリンクの挿入(コピー)
-      e.dataTransfer.effectAllowed = 'copyMove';
+      // ツリー内では移動、エディタに落とせばリンクの挿入(コピー)。フォルダはリンクにできないので移動だけ
+      e.dataTransfer.effectAllowed = entry.kind === 'folder' ? 'move' : 'copyMove';
       setDragging(entry);
     },
     endDrag,
@@ -243,10 +249,14 @@ function Node({ node, ctx }: { node: TreeNode; ctx: NodeContext }) {
       <li>
         <button
           type="button"
-          className={`tree-folder${ctx.dropTarget === entry.id ? ' drop-target' : ''}`}
+          className={`tree-folder${ctx.dropTarget === entry.id ? ' drop-target' : ''}${ctx.draggingId === entry.id ? ' dragging' : ''}`}
           aria-expanded={open}
+          title={entry.path}
+          draggable
           onClick={() => ctx.toggle(entry.id)}
           onContextMenu={(e) => ctx.openMenu(e, { kind: 'entry', entry })}
+          onDragStart={(e) => ctx.startDrag(e, entry)}
+          onDragEnd={ctx.endDrag}
           onDragOver={(e) => ctx.dragOver(e, entry.id, entry.id)}
           onDrop={(e) => ctx.drop(e, entry.id)}
         >

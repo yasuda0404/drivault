@@ -126,29 +126,44 @@ export async function createNoteWithText(
 }
 
 /**
- * ファイル(ノート・添付)を別のフォルダへ移す。newParentId は Vault のルートか、Vault 内のフォルダ。
- * フォルダの移動は配下のパスがすべて変わるので、まだ扱わない。
+ * ファイル(ノート・添付)やフォルダを別のフォルダへ移す。newParentId は Vault のルートか、Vault 内のフォルダ。
+ * フォルダを移すと、配下のパス(とアップロード待ちのファイルの置き場所)もすべて書き換える。
  */
 export async function moveEntry(client: NotesClient, id: string, newParentId: string): Promise<void> {
   const entry = await db.entries.get(id);
   if (!entry) throw new Error('ファイルが見つかりません');
-  if (entry.kind === 'folder') throw new Error('フォルダの移動にはまだ対応していません');
   if (entry.parentId === newParentId) return;
   const parent = newParentId === entry.vaultId ? undefined : await db.entries.get(newParentId);
   if (newParentId !== entry.vaultId && (parent?.kind !== 'folder' || parent.vaultId !== entry.vaultId)) {
     throw new Error('移動先のフォルダが見つかりません');
   }
+  const descendants = entry.kind === 'folder' ? await descendantIds(id) : [id];
+  if (descendants.includes(newParentId)) throw new Error('フォルダを自分自身の中へは移せません');
   const key = (n: string) => n.normalize('NFC').toLowerCase();
   if ((await siblingNames(entry.vaultId, newParentId)).some((n) => key(n) === key(entry.name))) {
-    throw new Error(`移動先に同じ名前のファイル「${entry.name}」があります`);
+    throw new Error(`移動先に同じ名前の${entry.kind === 'folder' ? 'フォルダ' : 'ファイル'}「${entry.name}」があります`);
   }
 
   const file = await client.move(id, newParentId, entry.parentId);
   const dir = folderPathOf(newParentId, entry.vaultId, parent);
-  await db.entries.update(id, {
-    parentId: newParentId,
-    path: dir ? `${dir}/${entry.name}` : entry.name,
-    ...(file.modifiedTime ? { modifiedTime: file.modifiedTime } : {}),
+  const newPath = dir ? `${dir}/${entry.name}` : entry.name;
+  await db.transaction('rw', db.entries, db.uploads, async () => {
+    await db.entries.update(id, {
+      parentId: newParentId,
+      path: newPath,
+      ...(file.modifiedTime ? { modifiedTime: file.modifiedTime } : {}),
+    });
+    if (entry.kind !== 'folder') return;
+    const oldPrefix = `${entry.path}/`;
+    const rebase = (p: string) => (p === entry.path ? newPath : p.startsWith(oldPrefix) ? `${newPath}/${p.slice(oldPrefix.length)}` : p);
+    const children = (await db.entries.bulkGet(descendants.slice(1))).filter((e): e is Entry => !!e);
+    await db.entries.bulkPut(children.map((e) => ({ ...e, path: rebase(e.path) })));
+    await db.uploads
+      .where('vaultId')
+      .equals(entry.vaultId)
+      .modify((u) => {
+        u.folderPath = rebase(u.folderPath);
+      });
   });
 }
 
