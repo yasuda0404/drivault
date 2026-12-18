@@ -14,15 +14,18 @@ export function Preview(props: {
   vaultId: string;
   onNavigate: (id: string) => void;
   onSearch: (query: string) => void;
+  /** 画面の外の画像もすぐ読み込む(印刷用) */
+  eagerImages?: boolean;
 }) {
   const { text, path, vaultId, onNavigate, onSearch } = props;
+  const eagerImages = !!props.eagerImages;
   const rendered = useMemo(() => renderMarkdown(text), [text]);
   const { notes: index, files, entries } = useVaultFiles(vaultId);
 
   const content = useMemo(() => toJsxRuntime(rendered.hast, { Fragment, jsx, jsxs, components }), [rendered]);
   const ctx = useMemo<PreviewContextValue>(
-    () => ({ index, files, entries, path, onNavigate, onSearch }),
-    [index, files, entries, path, onNavigate, onSearch],
+    () => ({ index, files, entries, path, onNavigate, onSearch, eagerImages }),
+    [index, files, entries, path, onNavigate, onSearch, eagerImages],
   );
 
   return (
@@ -50,6 +53,7 @@ interface PreviewContextValue {
   path: string;
   onNavigate: (id: string) => void;
   onSearch: (query: string) => void;
+  eagerImages: boolean;
 }
 
 const PreviewContext = createContext<PreviewContextValue | null>(null);
@@ -67,8 +71,8 @@ const components: Partial<Components> = {
 };
 
 function PreviewImage(p: Omit<ImageProps, 'files' | 'entries' | 'fromPath'>) {
-  const { files, entries, path } = usePreview();
-  return <VaultImage {...p} files={files} entries={entries} fromPath={path} />;
+  const { files, entries, path, eagerImages } = usePreview();
+  return <VaultImage {...p} files={files} entries={entries} fromPath={path} eager={eagerImages} />;
 }
 
 /** #タグ はクリックでそのタグを検索する */

@@ -991,3 +991,96 @@ button.primary {
 .settings .indent {
   margin-left: 26px;
 }
+
+/* ---- 印刷 ---- */
+
+/* 編集中に印刷するときの閲覧表示。画面には出さない */
+.print-only {
+  display: none;
+}
+
+@media print {
+  /* 濃い色の画面でも、紙には白地に黒で */
+  :root,
+  :root[data-theme='dark'] {
+    --bg: #ffffff;
+    --text: #000000;
+    --muted: #555555;
+    --border: #cccccc;
+    --accent: #3b2a8a;
+    --accent-soft: #eeeeee;
+    --code-bg: #f3f3f3;
+    color-scheme: light;
+  }
+
+  @page {
+    margin: 16mm 14mm;
+  }
+
+  /* 画面いっぱいのレイアウトとスクロールをやめて、ノートだけを流し込む */
+  html,
+  body,
+  #root,
+  .app,
+  .workspace,
+  .content {
+    display: block;
+    height: auto;
+    overflow: visible;
+    padding: 0;
+    background: #fff;
+  }
+
+  .topbar,
+  .sidebar,
+  .note-actions,
+  .note-meta,
+  .note .notice,
+  .note .error,
+  .note-editor,
+  .preview .frontmatter,
+  .context-menu,
+  .overlay {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block;
+  }
+
+  .note {
+    max-width: none;
+  }
+
+  .note-header h1 {
+    margin-bottom: 16px;
+  }
+
+  .preview a {
+    color: inherit;
+    text-decoration: underline;
+  }
+
+  .preview pre {
+    white-space: pre-wrap;
+  }
+
+  .preview h1,
+  .preview h2,
+  .preview h3,
+  .preview h4 {
+    break-after: avoid;
+  }
+
+  .preview pre,
+  .preview blockquote,
+  .preview table,
+  .preview img,
+  .drive-image {
+    break-inside: avoid;
+  }
+
+  .preview img {
+    max-width: 100%;
+  }
+}

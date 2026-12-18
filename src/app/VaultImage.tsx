@@ -4,7 +4,7 @@
  * - ![[a.png|300]] と ![説明|300](attachments/a.png) は Vault 内の画像として、Drive から取って表示する
  *   (サインインが要るので <img src> に Drive の URL は使えない。Blob を取り、object URL にする)
  * - https:// の画像はそのまま表示する(リファラーは送らない)
- * - 画面に近づいてから読み込む
+ * - 画面に近づいてから読み込む(印刷するときは eager で、画面の外の画像もすぐ読み込む)
  */
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { parseImageAlias } from '../markdown/render';
@@ -21,9 +21,11 @@ export type ImageProps = ComponentProps<'img'> & {
   files: LinkIndex;
   entries: ReadonlyMap<string, Entry>;
   fromPath: string;
+  /** 画面に近づくのを待たずに読み込む(印刷用) */
+  eager?: boolean;
 };
 
-export function VaultImage({ files, entries, fromPath, ...p }: ImageProps) {
+export function VaultImage({ files, entries, fromPath, eager, ...p }: ImageProps) {
   const target = p['data-target'];
   const src = typeof p.src === 'string' ? p.src : '';
 
@@ -54,13 +56,13 @@ export function VaultImage({ files, entries, fromPath, ...p }: ImageProps) {
       })();
 
   if (!entry) return <span className="image-note unresolved">画像「{name}」が見つかりません</span>;
-  return <DriveImage entry={entry} alt={size.alt} width={size.width} height={size.height} />;
+  return <DriveImage entry={entry} alt={size.alt} width={size.width} height={size.height} eager={!!eager} />;
 }
 
 type Loaded = { kind: 'ok'; url: string } | { kind: 'signed-out' } | { kind: 'error'; message: string };
 
-function DriveImage(props: { entry: Entry; alt: string; width: number | undefined; height: number | undefined }) {
-  const { entry, alt, width, height } = props;
+function DriveImage(props: { entry: Entry; alt: string; width: number | undefined; height: number | undefined; eager: boolean }) {
+  const { entry, alt, width, height, eager } = props;
   const auth = useAuth();
   const box = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
@@ -71,7 +73,7 @@ function DriveImage(props: { entry: Entry; alt: string; width: number | undefine
   useEffect(() => {
     const el = box.current;
     if (!el || visible) return;
-    if (typeof IntersectionObserver === 'undefined') {
+    if (eager || typeof IntersectionObserver === 'undefined') {
       setVisible(true);
       return;
     }
@@ -80,7 +82,7 @@ function DriveImage(props: { entry: Entry; alt: string; width: number | undefine
     });
     io.observe(el);
     return () => io.disconnect();
-  }, [visible]);
+  }, [visible, eager]);
 
   useEffect(() => {
     if (!visible) return;
@@ -125,7 +127,14 @@ function DriveImage(props: { entry: Entry; alt: string; width: number | undefine
   }
 
   return (
-    <span ref={box} className="drive-image placeholder" style={style} title={entry.path}>
+    <span
+      ref={box}
+      className="drive-image placeholder"
+      style={style}
+      title={entry.path}
+      // 読み込み中の印(印刷の前に、読み込み終わるのを待つため)
+      {...(loaded === null ? { 'data-loading': '' } : {})}
+    >
       {loaded?.kind === 'signed-out' ? (
         <>画像「{entry.name}」はサインインすると表示されます</>
       ) : loaded?.kind === 'error' ? (

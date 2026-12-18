@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { db, type Entry } from '../vault/db';
 import { renameNote, retitle, trashNote } from '../vault/notes';
 import type { SaveState } from '../vault/saver';
@@ -9,6 +10,7 @@ import { driveClient, ensureFreshToken, errorText, useAuth } from './auth-store'
 import type { EditorApi, FileSource } from './Editor';
 import { fontStyle, useFolderConfig } from './folder-settings';
 import { saver, useSaveState } from './saver-store';
+import { waitForPrintable } from './print';
 import { linkForEntry, prepareImages } from './upload-store';
 
 // エディタ(CodeMirror)とプレビュー(unified)は大きいので、必要になってから読み込む
@@ -58,6 +60,40 @@ export function NoteView(props: {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [mode, setMode]);
+
+  // ---- 印刷 ----
+  // 編集中でも閲覧表示(Markdown を整形したもの)を印刷する。画像は読み込み終わってから印刷ダイアログを開く
+  // printing: 'button' はボタン・⌘P から(画像を待ってから印刷する)、'browser' はブラウザのメニューから(もう印刷が始まっている)
+  const [printing, setPrinting] = useState<'button' | 'browser' | null>(null);
+  const printingRef = useRef(printing);
+  printingRef.current = printing;
+  const printRoot = useRef<HTMLDivElement>(null);
+  const print = useCallback(() => {
+    if (!printingRef.current) setPrinting('button');
+  }, []);
+
+  // ⌘P(Windows では Ctrl+P)はこちらの印刷にする
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        print();
+      }
+    };
+    // ブラウザのメニューから印刷したときも、閲覧表示を出す(画像は読み込めているものだけ)
+    const before = () => {
+      if (!printingRef.current) flushSync(() => setPrinting('browser'));
+    };
+    const after = () => setPrinting(null);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('beforeprint', before);
+    window.addEventListener('afterprint', after);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('beforeprint', before);
+      window.removeEventListener('afterprint', after);
+    };
+  }, [print]);
 
   // null: DB に無い、undefined: 読み込み中
   const entry = useLiveQuery(async () => (await db.entries.get(id)) ?? null, [id]);
@@ -156,6 +192,23 @@ export function NoteView(props: {
       .catch((e: unknown) => setFetchError(`ゴミ箱へ移せませんでした — ${errorText(e)}`));
   };
 
+  // ボタンから印刷するとき: 画像を待ってから印刷ダイアログを開く。PDF に保存するときの名前はノートの題名に
+  const title = entry ? displayName(entry) : '';
+  useEffect(() => {
+    if (printing !== 'button') return;
+    let cancelled = false;
+    const prevTitle = document.title;
+    void waitForPrintable(() => printRoot.current).then(() => {
+      if (cancelled) return;
+      document.title = title;
+      window.print();
+    });
+    return () => {
+      cancelled = true;
+      document.title = prevTitle;
+    };
+  }, [printing, title]);
+
   if (entry === undefined || content === undefined) return null;
   if (entry === null) return <p className="empty">このノートは Vault にありません。</p>;
 
@@ -197,6 +250,15 @@ export function NoteView(props: {
               閲覧
             </button>
           </div>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={print}
+            disabled={!content || printing !== null}
+            title="印刷(⌘P)。編集中でも整形した表示を印刷します。PDF への保存は印刷画面から"
+          >
+            印刷
+          </button>
           <button
             type="button"
             className="icon-button danger"
@@ -244,7 +306,7 @@ export function NoteView(props: {
       {content ? (
         <Suspense fallback={<p className="empty">読み込み中…</p>}>
           {/* 閲覧中もエディタは隠して残す(取り消しの履歴を保つ)。ノートを切り替えたら作り直す */}
-          <div hidden={mode !== 'edit'}>
+          <div hidden={mode !== 'edit'} className="note-editor">
             <Editor
               key={id}
               text={content.text}
@@ -258,8 +320,18 @@ export function NoteView(props: {
               apiRef={editorApi}
             />
           </div>
-          {mode === 'preview' && (
-            <Preview text={content.text} path={entry.path} vaultId={entry.vaultId} onNavigate={onNavigate} onSearch={props.onSearch} />
+          {(mode === 'preview' || printing) && (
+            // 編集中に印刷するときは、画面には出さず印刷にだけ出す
+            <div ref={printRoot} className={mode === 'preview' ? undefined : 'print-only'}>
+              <Preview
+                text={content.text}
+                path={entry.path}
+                vaultId={entry.vaultId}
+                onNavigate={onNavigate}
+                onSearch={props.onSearch}
+                eagerImages={printing !== null}
+              />
+            </div>
           )}
         </Suspense>
       ) : (
